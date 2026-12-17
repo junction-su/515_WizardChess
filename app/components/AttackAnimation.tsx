@@ -15,6 +15,13 @@ const pieceFile: Record<PieceSymbol, (color: Color) => string> = {
 type Crop = { x: number; y: number; w: number; h: number }
 type VideoPieceBase = {
   src: string
+  /**
+   * Pre-keyed clip: the backdrop was removed offline and the file stacks the
+   * straight RGB frame (top half) over its alpha matte as gray (bottom half),
+   * already cropped to `crop` and scaled to CANVAS_WIDTH. The canvas then only
+   * copies the matte into the alpha channel instead of keying live.
+   */
+  packedSrc?: string
   crop: Crop
   height: string
   mobileHeight: string
@@ -113,6 +120,7 @@ const _disabledPieceVideo: Partial<Record<PieceSymbol, VideoPiece>> = {
 const pieceVideo: Partial<Record<PieceSymbol, VideoPiece>> = {
   p: {
     src: '/effects/pawn_2d_move.mp4',
+    packedSrc: '/effects/keyed/pawn_w.mp4',
     crop: { x: 520, y: 220, w: 1760, h: 1540 },
     height: '84%',
     mobileHeight: '84%',
@@ -127,6 +135,7 @@ const pieceVideo: Partial<Record<PieceSymbol, VideoPiece>> = {
     variants: {
       b: {
         src: '/effects/pawn_2d_move_black.mp4',
+        packedSrc: '/effects/keyed/pawn_b.mp4',
         edgeThreshold: 16,
         keyLow: 1,
         keyHigh: 32,
@@ -135,6 +144,7 @@ const pieceVideo: Partial<Record<PieceSymbol, VideoPiece>> = {
   },
   k: {
     src: '/effects/king_2d_move.mp4',
+    packedSrc: '/effects/keyed/king_w.mp4',
     crop: { x: 80, y: 0, w: 2500, h: 1964 },
     height: '120%',
     mobileHeight: '111%',
@@ -154,6 +164,7 @@ const pieceVideo: Partial<Record<PieceSymbol, VideoPiece>> = {
     variants: {
       b: {
         src: '/effects/king_2d_move_black.mp4',
+        packedSrc: '/effects/keyed/king_b.mp4',
         greenKeyMin: 64,
         greenKeyDiff: 18,
         greenKeyFeather: 56,
@@ -165,6 +176,7 @@ const pieceVideo: Partial<Record<PieceSymbol, VideoPiece>> = {
   },
   n: {
     src: '/effects/knight_2d_move.mp4',
+    packedSrc: '/effects/keyed/knight_w.mp4',
     crop: { x: 330, y: 60, w: 2050, h: 1840 },
     height: '102%',
     mobileHeight: '94%',
@@ -182,6 +194,7 @@ const pieceVideo: Partial<Record<PieceSymbol, VideoPiece>> = {
     variants: {
       b: {
         src: '/effects/knight_2d_move_black.mp4',
+        packedSrc: '/effects/keyed/knight_b.mp4',
         edgeThreshold: 4,
         keyLow: 0,
         keyHigh: 12,
@@ -197,6 +210,7 @@ const pieceVideo: Partial<Record<PieceSymbol, VideoPiece>> = {
   },
   b: {
     src: '/effects/bishop_2d_move.mp4',
+    packedSrc: '/effects/keyed/bishop_w.mp4',
     crop: { x: 280, y: 40, w: 2040, h: 1860 },
     height: '104%',
     mobileHeight: '97%',
@@ -216,6 +230,7 @@ const pieceVideo: Partial<Record<PieceSymbol, VideoPiece>> = {
     variants: {
       b: {
         src: '/effects/bishop_2d_move_black.mp4',
+        packedSrc: '/effects/keyed/bishop_b.mp4',
         greenKeyMin: 64,
         greenKeyDiff: 18,
         greenKeyFeather: 56,
@@ -228,6 +243,7 @@ const pieceVideo: Partial<Record<PieceSymbol, VideoPiece>> = {
   },
   q: {
     src: '/effects/queen_2d_move.mp4',
+    packedSrc: '/effects/keyed/queen_w.mp4',
     crop: { x: 120, y: 0, w: 2450, h: 1964 },
     height: '114%',
     mobileHeight: '106%',
@@ -247,6 +263,7 @@ const pieceVideo: Partial<Record<PieceSymbol, VideoPiece>> = {
     variants: {
       b: {
         src: '/effects/queen_2d_move_black.mp4',
+        packedSrc: '/effects/keyed/queen_b.mp4',
         height: '122%',
         mobileHeight: '114%',
         bottom: '-38%',
@@ -262,6 +279,7 @@ const pieceVideo: Partial<Record<PieceSymbol, VideoPiece>> = {
   },
   r: {
     src: '/effects/rook_2d_move.mp4',
+    packedSrc: '/effects/keyed/rook_w.mp4',
     crop: { x: 300, y: 0, w: 1960, h: 1440 },
     height: '108%',
     mobileHeight: '101%',
@@ -281,6 +299,7 @@ const pieceVideo: Partial<Record<PieceSymbol, VideoPiece>> = {
     variants: {
       b: {
         src: '/effects/rook_2d_move_black.mp4',
+        packedSrc: '/effects/keyed/rook_b.mp4',
         crop: { x: 0, y: 90, w: 2100, h: 1780 },
         height: '110%',
         mobileHeight: '104%',
@@ -328,6 +347,7 @@ const FADE_OUT_MS = 200
 
 function KeyedVideo({
   src,
+  packed = false,
   crop,
   edgeThreshold = EDGE_THRESHOLD,
   keyLow = KEY_LOW,
@@ -354,6 +374,7 @@ function KeyedVideo({
   onComplete,
 }: {
   src: string
+  packed?: boolean
   crop: Crop
   edgeThreshold?: number
   keyLow?: number
@@ -381,6 +402,7 @@ function KeyedVideo({
 }) {
   const videoRef = useRef<HTMLVideoElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
+  const packedCanvasRef = useRef<HTMLCanvasElement | null>(null)
   const holdTimerRef = useRef<number | null>(null)
   const completeTimerRef = useRef<number | null>(null)
   const completedRef = useRef(false)
@@ -451,6 +473,47 @@ function KeyedVideo({
         if (canvas.width !== w) {
           canvas.width = w
           canvas.height = h
+        }
+
+        if (packed) {
+          // Draw the whole stacked frame (RGB over matte) and merge the matte's
+          // luma into the RGB half's alpha channel.
+          if (canvas.height !== h) canvas.height = h
+          let work = packedCanvasRef.current
+          if (!work) {
+            work = document.createElement('canvas')
+            packedCanvasRef.current = work
+          }
+          if (work.width !== w || work.height !== h * 2) {
+            work.width = w
+            work.height = h * 2
+          }
+          const wctx = work.getContext('2d', { willReadFrequently: true })
+          if (wctx) {
+            wctx.drawImage(video, 0, 0, w, h * 2)
+            const color = wctx.getImageData(0, 0, w, h)
+            const matte = wctx.getImageData(0, h, w, h).data
+            const cd = color.data
+            for (let i = 0; i < cd.length; i += 4) {
+              const a = matte[i + 1]
+              cd[i + 3] = a < 6 ? 0 : a > 249 ? 255 : a
+            }
+            if (monochrome) {
+              for (let i = 0; i < cd.length; i += 4) {
+                const gray = Math.round(0.299 * cd[i] + 0.587 * cd[i + 1] + 0.114 * cd[i + 2])
+                cd[i] = gray
+                cd[i + 1] = gray
+                cd[i + 2] = gray
+              }
+            }
+            ctx.putImageData(color, 0, 0)
+          }
+          if (!revealed && video.currentTime > 0) {
+            revealed = true
+            canvas.classList.add('is-ready')
+          }
+          if (!video.ended) raf = requestAnimationFrame(draw)
+          return
         }
 
         const n = w * h
@@ -706,7 +769,7 @@ function KeyedVideo({
     }
     raf = requestAnimationFrame(draw)
     return () => cancelAnimationFrame(raf)
-  }, [canvasHeight, crop.h, crop.w, crop.x, crop.y, darkCleanupHigh, darkCleanupLow, darkLineProtectLum, darkLineProtectMinDirections, darkLineProtectRadius, edgeThreshold, finishPlayback, greenDarkCleanupLum, greenDarkCleanupMinArea, greenKeyDiff, greenKeyFeather, greenKeyMin, greenKeyProtectLum, greenKeyStartTime, keyHigh, keyLow, monochrome, playbackRate, src, startTime, trimEndTime])
+  }, [canvasHeight, crop.h, crop.w, crop.x, crop.y, darkCleanupHigh, darkCleanupLow, darkLineProtectLum, darkLineProtectMinDirections, darkLineProtectRadius, edgeThreshold, finishPlayback, greenDarkCleanupLum, greenDarkCleanupMinArea, greenKeyDiff, greenKeyFeather, greenKeyMin, greenKeyProtectLum, greenKeyStartTime, keyHigh, keyLow, monochrome, packed, playbackRate, src, startTime, trimEndTime])
 
   return (
     <>
@@ -757,7 +820,8 @@ export default function AttackAnimation({
     return (
       <div className="absolute inset-0 pointer-events-none z-20 overflow-hidden">
         <KeyedVideo
-          src={video.src}
+          src={video.packedSrc ?? video.src}
+          packed={video.packedSrc !== undefined}
           crop={video.crop}
           edgeThreshold={video.edgeThreshold}
           keyLow={video.keyLow}
