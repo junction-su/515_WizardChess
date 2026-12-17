@@ -1,67 +1,73 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+<div align="center">
 
-## Online Multiplayer
+<img src="docs/hero.gif" alt="Selecting a bishop on screen, the physical board moving it, then the capture animation" width="720" />
 
-`npm run dev` starts the UI **and** the WebSocket broker on one port (3000).
-Two players anywhere can play the same game:
+# Wizard Chess
 
-1. Player A opens `/game` → **Create Room** → shares the 4-letter code (or the Copy invite link).
-2. Player B opens `/game` → **Join Room** with the code (or opens `/game?room=CODE`).
-3. The server validates every move (chess.js) and enforces turns; the physical
-   board (ESP32 on `/device`, optionally `/device?room=CODE`) replays confirmed moves.
+A chessboard that moves its own pieces when you play on screen.
 
-### Deploy: Vercel (UI) + Render (WS broker)
+[**Live demo**](https://515-wizard-chess.vercel.app/) · [**Case study**](https://junction.work/wizard-chess)
 
-Vercel cannot run websockets, so the broker runs as a tiny separate service:
+</div>
 
-1. **Render** ([render.com](https://render.com), sign in with GitHub, free tier):
-   New Web Service → connect this repo →
-   Build Command: `npm install` · Start Command: `BROKER_ONLY=true node server.mjs`
-2. **Vercel** → Project Settings → Environment Variables:
-   `NEXT_PUBLIC_WS_URL` = `wss://<your-app>.onrender.com/ws`
-   (remove `NEXT_PUBLIC_DISABLE_BOARD_SYNC` if set — it blocks the socket entirely)
-   → Redeploy.
-3. Point the ESP32 at `wss://<your-app>.onrender.com/device`.
+---
 
-Note: Render's free tier sleeps after 15 min idle — the first connection after a
-break takes ~30 s to wake up ("Connecting to server…" in the lobby).
+## About
 
-### Deploy everything on one host (Railway/Render, no Vercel)
+Wizard Chess is a physical chessboard driven by a web app. You pick a piece and a square on screen, confirm the move, and a magnet on a CoreXY gantry under the board slides the real piece into place.
 
-Start command `npm start` runs the UI and broker together on `$PORT`; browsers
-reach the broker at the same origin, no env vars needed.
+Built by a team of three for TECHIN 515 at the University of Washington Global Innovation Exchange (GIX), April–June 2026. This repository is the web companion. The demo site runs in Local Play, so it works without a board.
 
-## Getting Started
+## Features
 
-First, run the development server:
+- **Local Play:** play in the browser against a friend or Stockfish. Nothing is sent to a server.
+- **Online rooms:** create a room, share the 4-letter code or invite link, and play from two devices. The server checks every move.
+- **Physical board:** link an ESP32 board to a room. Confirmed moves are replayed on the board.
+- **Confirm before anything moves:** pick a piece, then a square, then Confirm. A wrong click never sends a real piece across the board.
+- **Move status:** after Confirm, the screen shows *Sending* and then *Robot moving*. The next turn starts once the board reports that it finished the move.
+- **Capture animations:** each piece has its own attack animation that plays before a capture.
+
+## How it works
+
+1. The browser sends the move to the WebSocket broker (`server.mjs`).
+2. The broker validates it with chess.js, enforces turns, and tells both players it was accepted.
+3. If a board is linked, the broker forwards the move to the ESP32 and waits for the board's `done` message (9 s timeout) before the next turn begins. Without a board, the turn advances right away.
+
+The board connects on `/device` and stays unclaimed until a player presses **Link Board**, so a public deploy never drives a board by accident.
+
+## Tech stack
+
+Next.js 16 (App Router) · React 19 · TypeScript · Tailwind CSS 4 · chess.js · Stockfish 18 (Web Worker) · `ws` WebSocket broker · ESP32 firmware (separate)
+
+## Run locally
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install
+npm run dev   # UI + WebSocket broker on http://localhost:3000
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open `/game` and choose **Local Play**, or **Create Room** to play online.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Deploy
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Vercel can't host WebSockets, so the broker runs as a separate service.
 
-## Learn More
+| Service | Setting |
+|---|---|
+| **Render** (broker) | Build `npm install` · Start `BROKER_ONLY=true node server.mjs` |
+| **Vercel** (UI) | Env `NEXT_PUBLIC_WS_URL=wss://<your-app>.onrender.com/ws` (Production) |
+| **ESP32** | Connect to `wss://<your-app>.onrender.com/device` |
 
-To learn more about Next.js, take a look at the following resources:
+Don't set `NEXT_PUBLIC_DISABLE_BOARD_SYNC`; it turns the socket off entirely. Render's free tier sleeps after 15 minutes, so the first connection can take about 30 seconds.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+To run everything on one host instead (Railway, Render), use `npm start`. The UI and broker share `$PORT`, and no env vars are needed.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Team
 
-## Deploy on Vercel
+| | Role |
+|---|---|
+| **Su Hyun Jung** ([@junction-su](https://github.com/junction-su)) | Interaction design, web app, Hall sensor PCB |
+| **Keochonodom (Dom) Taing** ([@Dom-Taing](https://github.com/Dom-Taing)) | ESP32 firmware, motors, back-end |
+| **Youngpyung Lee** | Physical board and enclosure |
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Team repository: [Dom-Taing/Wizard_chess](https://github.com/Dom-Taing/Wizard_chess)
