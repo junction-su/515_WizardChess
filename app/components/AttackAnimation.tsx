@@ -470,15 +470,20 @@ function KeyedVideo({
 
         const w = CANVAS_WIDTH
         const h = canvasHeight
-        if (canvas.width !== w) {
+        if (!packed && canvas.width !== w) {
           canvas.width = w
           canvas.height = h
         }
 
         if (packed) {
-          // Draw the whole stacked frame (RGB over matte) and merge the matte's
-          // luma into the RGB half's alpha channel.
-          if (canvas.height !== h) canvas.height = h
+          // Draw the whole stacked frame (RGB over matte) at the clip's native
+          // resolution and merge the matte's luma into the RGB half's alpha.
+          const w = video.videoWidth
+          const h = Math.floor(video.videoHeight / 2)
+          if (canvas.width !== w || canvas.height !== h) {
+            canvas.width = w
+            canvas.height = h
+          }
           let work = packedCanvasRef.current
           if (!work) {
             work = document.createElement('canvas')
